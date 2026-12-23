@@ -58,7 +58,6 @@ def construct_array(responses,time,number_of_ensembles,ncells):
         paths[i]='/fs/ess/PAS2635/LandAir_Predictability/member_'+str((i+1)).zfill(5)+'/diag.'+datetime+'.nc'
     for i in range(number_of_ensembles):
         fname=paths[i]
-        fname2=paths_minus_3_hours[i]
         nc=Dataset(fname)
         datetime=time.strftime('%Y-%m-%d_%H.%M.%S')
         datetime=datetime.replace(" ", "_")
@@ -89,7 +88,6 @@ def construct_array(responses,time,number_of_ensembles,ncells):
 #note that for rainnc, certain values have been masked out, so array might have size ~39281
 
 def cor(X1d,R2d,number_of_ensembles):
-    number_of_ensembles = len(X1d)
     X1d_mean=np.mean(X1d)
     R2d_mean=np.mean(R2d, axis=-1)
     X1d_pert = X1d - X1d_mean
@@ -128,6 +126,18 @@ def pvalue(correlation,number_of_ensembles):
     p=2*dist.cdf(-abs(r))
     p=np.clip(p, 0, 1)
     p=false_discovery_control(p, axis=0, method='by')
+    number_significant=0
+    if np.shape(p)==(5, 40962):
+        for i in p[0]:
+            if i<=0.05:
+                number_significant+=1
+                #print(i)
+    else:
+        for i in p:
+            if i<=0.05:
+                number_significant+=1
+                #print(i)
+    print("number of signifcant cells: "+str(number_significant))
     return p
 
 #input: p-values array, lon array, lat array
@@ -144,13 +154,38 @@ def significant_cells(pvalues,lons,lats):
 #global_arrays_array has 19 items in it; each item is a 2d array of shape (100,40962)
 #output: 2d array of pvalues of the correlation between the glaced smois array on 7/14 and the date specified
 def glace_esa_input_global_arrays(glaced_smois_array,global_arrays,number_of_ensembles):
-    correlations=cor(glaced_smois_array,global_arrays.T,number_of_ensembles) #remaining will be zeros
+    correlations=cor(glaced_smois_array,global_arrays.T,number_of_ensembles)
+    print('shape of correlation for fdr over correct axis:')
+    print(np.shape(correlations))
+    #NOTE: returns (40962,)
     pvalues=pvalue(correlations,number_of_ensembles) #creates an array of pvalues for a specified time/date
+    print(np.shape(pvalues))
     return pvalues
+
+#NOTE: newly added
+def glace_esa_input_global_arrays_using_fdr_over_wrong_axis(glaced_smois_array,global_arrays,number_of_ensembles):
+    global_arrays=global_arrays
+    correlations=np.zeros((len(response_variables),ncells)) #(5,40962) correlation between X/R, should be all values between -1,1
+    global_arrays_2d=global_arrays[:,:]
+    transposed_global_arrays=global_arrays_2d.T
+    ncells_for_this_response=cor(glaced_smois_array,transposed_global_arrays,number_of_ensembles).size
+    correlations[:ncells_for_this_response]=cor(glaced_smois_array,transposed_global_arrays,number_of_ensembles) #remaining will be zeros
+    print('shape of correlation for fdr over incorrect axis:')
+    print(np.shape(correlations))
+    #NOTE: returns (5,40962)
+    print(correlations[0])
+    print(correlations[1])
+    print(correlations[2])
+    print(correlations[3])
+    print(correlations[4])
+    #all 5 of these arrays are exactly the same
+    pvalues=pvalue(correlations,number_of_ensembles) #creates an array of pvalues for a specified time/date
+    print(np.shape(pvalues))
+    return pvalues[0]
 
 #same as the above function, but returns correlations instead of p-values
 def glace_esa_input_global_arrays_correlations(glaced_smois_array,global_arrays,number_of_ensembles):
-    correlations=cor(glaced_smois_array,global_arrays.T,number_of_ensembles) #remaining will be zeros
+    correlations=cor(glaced_smois_array,global_arrays.T,number_of_ensembles)
     return correlations
 
 #script
@@ -185,7 +220,7 @@ for i in range(number_of_ensembles):
     glaced_smois_array[i]=np.mean(glaced_smois_array[i][glaced_smois_array[i]!=0])
 
 esa_dict={}
-esa_dict['smois_1d']=glaced_smois_array #100 smois values
+esa_dict['smois_1d']=glaced_smois_array #500 smois values
 esa_dict['lat_1d']=latCell #40962 lat cells
 esa_dict['lon_1d']=lonCell #40962 lon cells
 pickle.dump(esa_dict,open('old_ESA.pkl','wb'))
