@@ -18,6 +18,9 @@ only does the pvalue ones because i accidentally created plots that were complet
 
 12/23 edit:
 made it so that path is now the testing_p_values directory in scratch
+
+12/25 edit:
+path is now 24_cases directory in scratch
 '''
 
 '''
@@ -54,6 +57,7 @@ number_of_ensembles=500
 
 path='/fs/scratch/PAS3252/yang/HONORS_THESIS/timeseries/old_plots/'
 path='/fs/scratch/PAS3252/yang/HONORS_THESIS/testing_p_values/'
+path='/fs/scratch/PAS3252/yang/HONORS_THESIS/24_cases/'
 ncells=40962
 response_variables=['height_500hPa']
 itime=datetime.strptime('20210714210000','%Y%m%d%H%M%S') #7/14/21 at 21Z
@@ -80,6 +84,11 @@ global_arrays=np.empty(len(times),dtype=object)
 #plotting function
 
 def plot_glace(correlations_boolean,over_24_days_boolean,height_500_hPa,number_of_ensembles,correct_fdr):
+    #each of the 19 days' loop inside plot_glace will add number of significant cells to the array
+    number_of_significant_cells_array_p5=np.zeros(19)
+    number_of_significant_cells_array_p10=np.zeros(19)
+    number_of_significant_cells_array_p20=np.zeros(19)
+
     #correct_fdr is True when we're applying the original pvalue function, and not the edited one
     #this is done in the correlations_boolean conditional in the while loop
 
@@ -122,55 +131,90 @@ def plot_glace(correlations_boolean,over_24_days_boolean,height_500_hPa,number_o
     latCell=esa_dict['lat_1d'] #40962 lat cells
     lonCell=esa_dict['lon_1d'] #40962 lon cells
 
-    i=0
+    smois_cases=np.empty(6,dtype='object')
+    smois_cases[0]=esa_dict['case1'] #case 1
+    smois_cases[1]=esa_dict['case2'] #case 2
+    smois_cases[2]=esa_dict['case5'] #case 3
+    smois_cases[3]=esa_dict['case6'] #case 4
+    smois_cases[4]=esa_dict['case9'] #case 5
+    smois_cases[5]=esa_dict['case10'] #case 6
 
-    time=itime #because an earlier line made time=ftime after running the loop
+    cases=[""]*6
+    for i in range(6):
+        cases[i]="case"+str(i)
 
-    while(time<=ftime):
+    #this outer for loop helps to cover all 13 cases
+    for j in range(6):
+        print("currently on "+cases[j])
+        #cases array is an array of strings
+        i=0 # i represents the day # (goes from 0 to 18, from while loop)
 
-        if correlations_boolean==True:
-            pvalues=old_glace_esa.glace_esa_input_global_arrays_correlations(glaced_smois_array,global_arrays[i],number_of_ensembles)
-        if correlations_boolean==False:
+        time=itime #because an earlier line made time=ftime after running the loop
+
+        while(time<=ftime):
+
+            if correlations_boolean==True:
+                #NOTE: THIS SECTION LEFT UNFINISHED, ABANDONED BECAUSE CORRELATIONS DON'T USE FDR
                 if correct_fdr:
-                    pvalues=old_glace_esa.glace_esa_input_global_arrays(glaced_smois_array,global_arrays[i],number_of_ensembles)
+                    pvalues=old_glace_esa.glace_esa_input_global_arrays(smois_cases[j],global_arrays[i],number_of_ensembles)
                     fdr_string='_fdr_correct'
                 else:
-                    pvalues=old_glace_esa.glace_esa_input_global_arrays_using_fdr_over_wrong_axis(glaced_smois_array,global_arrays[i],number_of_ensembles)
+                    pvalues=old_glace_esa.glace_esa_input_global_arrays_using_fdr_over_wrong_axis(smois_cases[j],global_arrays[i],number_of_ensembles)
                     fdr_string='_fdr_wrong'
+                pvalues=old_glace_esa.glace_esa_input_global_arrays_correlations(smois_cases[j],global_arrays[i],number_of_ensembles)
+            if correlations_boolean==False:
+                    if correct_fdr:
+                        pvalues,number_of_significant_cells=old_glace_esa.glace_esa_input_global_arrays(smois_cases[j],global_arrays[i],number_of_ensembles)
+                        fdr_string='_fdr_correct'
+                    else:
+                        pvalues,number_of_significant_cells=old_glace_esa.glace_esa_input_global_arrays_using_fdr_over_wrong_axis(smois_cases[j],global_arrays[i],number_of_ensembles)
+                        fdr_string='_fdr_wrong'
+            '''
+            number_of_significant_cells_array_p5[i]=number_of_significant_cells[0]
+            number_of_significant_cells_array_p10[i]=number_of_significant_cells[1]
+            number_of_significant_cells_array_p20[i]=number_of_significant_cells[2]
+            '''
+            fig,axs=plt.subplots(nrows=1,ncols=1,figsize=(15,10),layout='constrained',\
+            subplot_kw={"projection":ccrs.PlateCarree()})
+            gl=axs.gridlines(draw_labels=True,color='black',linewidth=1,linestyle=':')
+            gl.xlabel_style={'fontsize':14};gl.ylabel_style={'fontsize':14}
+            axs.add_feature(cfeature.LAND,edgecolor='black',linewidth=1.0,facecolor='none',zorder=100)
+            axs.set_xlim(-180, 180)
+            axs.set_ylim(-90, 90)
 
-        fig,axs=plt.subplots(nrows=1,ncols=1,figsize=(15,10),layout='constrained',\
-        subplot_kw={"projection":ccrs.PlateCarree()})
-        gl=axs.gridlines(draw_labels=True,color='black',linewidth=1,linestyle=':')
-        gl.xlabel_style={'fontsize':14};gl.ylabel_style={'fontsize':14}
-        axs.add_feature(cfeature.LAND,edgecolor='black',linewidth=1.0,facecolor='none',zorder=100)
-        axs.set_xlim(-180, 180)
-        axs.set_ylim(-90, 90)
+            if correlations_boolean==False:
+                statgood,lons,lats=old_glace_esa.significant_cells(pvalues,lonCell,latCell)
+                vminvalue=0
+                vmaxvalue=0.05
+            if correlations_boolean==True:
+                statgood,lons,lats=pvalues,lonCell,latCell
+                vminvalue=-.5
+                vmaxvalue=.5
 
-        if correlations_boolean==False:
-            statgood,lons,lats=old_glace_esa.significant_cells(pvalues,lonCell,latCell)
-            vminvalue=0
-            vmaxvalue=0.05
-        if correlations_boolean==True:
-            statgood,lons,lats=pvalues,lonCell,latCell
-            vminvalue=-.5
-            vmaxvalue=.5
+            axs.set_title('Smois on 7/14 vs. '+pressure_level+' on '+time.strftime('%m/%d')+", "+plotting_over_string+" over "+period,fontsize=18)
+            
+            sc=axs.scatter(lons,lats,c=statgood,\
+                                cmap='jet',vmin=vminvalue,vmax=vmaxvalue,s=50,marker='*',transform=ccrs.PlateCarree())
+            fig.colorbar(sc,shrink=0.7,orientation="horizontal")
+            
+            if height_500_hPa==True:
+                plt.savefig(path+'/'+cases[j]+'/500_hPa_'+time.strftime('%Y-%m-%d_%H.%M.%S')+plotting_over_string+fdr_string+'.png')
+            if height_500_hPa==False:
+                plt.savefig(path+'/'+cases[j]+'/850_hPa_'+time.strftime('%Y-%m-%d_%H.%M.%S')+plotting_over_string+fdr_string+'.png')
+            
+            plt.close()
 
-        axs.set_title('Smois on 7/14 vs. '+pressure_level+' on '+time.strftime('%m/%d')+plotting_over_string+"_over"+period,fontsize=18)
-        
-        sc=axs.scatter(lons,lats,c=statgood,\
-                            cmap='jet',vmin=vminvalue,vmax=vmaxvalue,s=50,marker='*',transform=ccrs.PlateCarree())
-        fig.colorbar(sc,shrink=0.7,orientation="horizontal")
-        
-        if height_500_hPa==True:
-            plt.savefig(path+'glace_plot_'+time.strftime('%Y-%m-%d_%H.%M.%S')+'_using_pickle_file_averaged_over_'+period+plotting_over_string+fdr_string+'.png')
-        if height_500_hPa==False:
-            plt.savefig(path+'/850_hPa/glace_plot_'+time.strftime('%Y-%m-%d_%H.%M.%S')+'_using_pickle_file_averaged_over_'+period+plotting_over_string+fdr_string+'.png')
-        
-        plt.close()
-
-        time+=timedelta(days=1)
-        print("plotting day " + str ( i + 1 ) + " of 19")
-        i+=1
+            time+=timedelta(days=1)
+            print("plotting day " + str ( i + 1 ) + " of 19")
+            i+=1
+    '''    
+    print("p<0.05:")
+    print(number_of_significant_cells_array_p5)
+    print("p<0.10:")
+    print(number_of_significant_cells_array_p10)
+    print("p<0.20:")
+    print(number_of_significant_cells_array_p20)
+    '''
 
 '''#sanity checking case 6, there was an error, correlations not between 0 and 1
 correlations,averaging_over_24_days,height_500_hPa=False,True,False
@@ -243,7 +287,7 @@ print("Plotting using averaging over 24 days == " + str(averaging_over_24_days))
 plot_glace(correlations,averaging_over_24_days,height_500_hPa,number_of_ensembles)'''
 
 #NOTE 12/23/26: these will create plots testing if fdr over the wrong axis made the significant cells disappear
-
+'''
 correlations,averaging_over_24_days,height_500_hPa,fdr_correct=False,True,True,True
 print("case 4")
 print("Plotting using correlations == " + str(correlations))
@@ -259,8 +303,42 @@ print("Plotting using height 500 hPa == " + str(height_500_hPa))
 print("Plotting using number of ensembles == " + str(number_of_ensembles))
 print("Plotting using averaging over 24 days == " + str(averaging_over_24_days))
 plot_glace(correlations,averaging_over_24_days,height_500_hPa,number_of_ensembles,fdr_correct)
+'''
+#NOTE 12/25/26: commented out the two above, trying to make correlation plots to see how significance disappeared
 
-correlations,averaging_over_24_days,height_500_hPa,fdr_correct=False,True,True,False
+correlations,averaging_over_24_days,height_500_hPa,fdr_correct=True,True,True,False
+print("case 4, but with correlations, and fdr wrong")
+print("Plotting using correlations == " + str(correlations))
+print("Plotting using height 500 hPa == " + str(height_500_hPa))
+print("Plotting using number of ensembles == " + str(number_of_ensembles))
+print("Plotting using averaging over 24 days == " + str(averaging_over_24_days))
+plot_glace(correlations,averaging_over_24_days,height_500_hPa,number_of_ensembles,fdr_correct)
+
+correlations,averaging_over_24_days,height_500_hPa,fdr_correct=True,True,False,False
+print("case 6, but with correlations, and fdr wrong")
+print("Plotting using correlations == " + str(correlations))
+print("Plotting using height 500 hPa == " + str(height_500_hPa))
+print("Plotting using number of ensembles == " + str(number_of_ensembles))
+print("Plotting using averaging over 24 days == " + str(averaging_over_24_days))
+plot_glace(correlations,averaging_over_24_days,height_500_hPa,number_of_ensembles,fdr_correct)
+
+correlations,averaging_over_24_days,height_500_hPa,fdr_correct=True,True,True,True
+print("case 4, but with correlations")
+print("Plotting using correlations == " + str(correlations))
+print("Plotting using height 500 hPa == " + str(height_500_hPa))
+print("Plotting using number of ensembles == " + str(number_of_ensembles))
+print("Plotting using averaging over 24 days == " + str(averaging_over_24_days))
+plot_glace(correlations,averaging_over_24_days,height_500_hPa,number_of_ensembles,fdr_correct)
+
+correlations,averaging_over_24_days,height_500_hPa,fdr_correct=True,True,False,True
+print("case 6, but with correlations")
+print("Plotting using correlations == " + str(correlations))
+print("Plotting using height 500 hPa == " + str(height_500_hPa))
+print("Plotting using number of ensembles == " + str(number_of_ensembles))
+print("Plotting using averaging over 24 days == " + str(averaging_over_24_days))
+plot_glace(correlations,averaging_over_24_days,height_500_hPa,number_of_ensembles,fdr_correct)
+
+'''correlations,averaging_over_24_days,height_500_hPa,fdr_correct=False,True,True,False
 print("case 4 fdr over wrong axis")
 print("Plotting using correlations == " + str(correlations))
 print("Plotting using height 500 hPa == " + str(height_500_hPa))
@@ -274,7 +352,7 @@ print("Plotting using correlations == " + str(correlations))
 print("Plotting using height 500 hPa == " + str(height_500_hPa))
 print("Plotting using number of ensembles == " + str(number_of_ensembles))
 print("Plotting using averaging over 24 days == " + str(averaging_over_24_days))
-plot_glace(correlations,averaging_over_24_days,height_500_hPa,number_of_ensembles,fdr_correct)
+plot_glace(correlations,averaging_over_24_days,height_500_hPa,number_of_ensembles,fdr_correct)'''
 
 #commands for creating gifs:
 

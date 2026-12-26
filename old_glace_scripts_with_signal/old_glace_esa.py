@@ -126,19 +126,30 @@ def pvalue(correlation,number_of_ensembles):
     p=2*dist.cdf(-abs(r))
     p=np.clip(p, 0, 1)
     p=false_discovery_control(p, axis=0, method='by')
-    number_significant=0
+    number_significant_5=0
+    number_significant_10=0
+    number_significant_20=0
     if np.shape(p)==(5, 40962):
         for i in p[0]:
             if i<=0.05:
-                number_significant+=1
-                #print(i)
+                number_significant_5+=1
+            if i<=0.10:
+                number_significant_10+=1
+            if i<=0.20:
+                number_significant_20+=1
     else:
         for i in p:
             if i<=0.05:
-                number_significant+=1
-                #print(i)
-    print("number of signifcant cells: "+str(number_significant))
-    return p
+                number_significant_5+=1
+            if i<=0.10:
+                number_significant_10+=1
+            if i<=0.20:
+                number_significant_20+=1
+    number_significant_array=np.zeros(3)
+    number_significant_array[0]=number_significant_5
+    number_significant_array[1]=number_significant_10
+    number_significant_array[2]=number_significant_20
+    return p,number_significant_array
 
 #input: p-values array, lon array, lat array
 #output: p-values array, lon array, lat array, with insignificant cells masked out
@@ -158,9 +169,9 @@ def glace_esa_input_global_arrays(glaced_smois_array,global_arrays,number_of_ens
     print('shape of correlation for fdr over correct axis:')
     print(np.shape(correlations))
     #NOTE: returns (40962,)
-    pvalues=pvalue(correlations,number_of_ensembles) #creates an array of pvalues for a specified time/date
+    pvalues,number_of_significant_cells=pvalue(correlations,number_of_ensembles) #creates an array of pvalues for a specified time/date
     print(np.shape(pvalues))
-    return pvalues
+    return pvalues,number_of_significant_cells
 
 #NOTE: newly added
 def glace_esa_input_global_arrays_using_fdr_over_wrong_axis(glaced_smois_array,global_arrays,number_of_ensembles):
@@ -200,27 +211,139 @@ lonCell*=(180/np.pi) #in degrees
 
 #constructing the GLACE mask
 glace_mask=(latCell>=37)*(latCell<=44)*(lonCell>=(360-104))*(lonCell<=(360-97))
+california_mask=(latCell>=32.5)*(latCell<=42)*(lonCell>=(360-124.5))*(lonCell<=(360-114.1))
+florida_mask=(latCell>=24.4)*(latCell<=31)*(lonCell>=(360-87.6))*(lonCell<=(360-80))
 
 #constructing the soil moisture array for the entire globe on july 14th
 paths=np.empty(number_of_ensembles,dtype='object')
 for i in range(number_of_ensembles):
     paths[i]='/fs/ess/PAS2635/LandAir_Predictability/member_'+str((i+1)).zfill(5)+'/diag.2021-07-14_21.00.00.nc'
-smois_array=np.zeros((number_of_ensembles,ncells))
+smois_array=np.zeros((number_of_ensembles,ncells,2))
 for i in range(number_of_ensembles):
     fname=paths[i]
     nc=Dataset(fname)
-    smois_array[i,:]=(np.squeeze(np.array(nc['smois'])))[:,0]
+    smois_array[i,:,0]=(np.squeeze(np.array(nc['smois'])))[:,0]
+    smois_array[i,:,1]=(np.squeeze(np.array(nc['smois'])))[:,-1]
     nc.close()
-    #array of 100 soil moistures, each with ncells=40962
+    #array of 500 soil moistures, each with ncells=40962, where index 1 is the top layer of soil and 2 is the bottom
 
-#creates an array of size 100 for each ensemble's glaced smois value
+#creates an array of size (500,4) for the spatial average of each ensemble's grid of 40962 cells
+smois_array_plains=np.empty((number_of_ensembles,4),dtype='object')
+smois_array_california=np.empty((number_of_ensembles,4),dtype='object')
+smois_array_florida=np.empty((number_of_ensembles,4),dtype='object')
 glaced_smois_array=np.empty(number_of_ensembles,dtype='object')
+
+'''
+glaced_smois_array[i]=smois_array[i,:][glace_mask]
+glaced_smois_array[i]=np.mean(glaced_smois_array[i][glaced_smois_array[i]!=0])
+
+masked_top_layer_plains=smois_array[i,:,0][glace_mask]
+smois_array_plains[i,2]=np.mean(masked_top_layer_plains[masked_top_layer_plains!=0])
+
+these two pairs of lines should create the same array, but they don't. how do they differ?
+'''
+
 for i in range(number_of_ensembles):
-    glaced_smois_array[i]=smois_array[i,:][glace_mask]
+
+    #old smois_1d array, put back in to save into esa_dict (needs to look at the top layer only!)
+    glaced_smois_array[i]=smois_array[i,:,0][glace_mask]
     glaced_smois_array[i]=np.mean(glaced_smois_array[i][glaced_smois_array[i]!=0])
+
+    #each element in each 2d array is an array containing the 1 area averaged soil moisture value for that member
+    #np.mean is being applied to what is already an array of 40962 cells, so no need for axis=1 in the argument
+    smois_array_plains[i,0]=np.mean(smois_array[i,:,0][glace_mask])
+    smois_array_plains[i,1]=np.mean(smois_array[i,:,1][glace_mask])
+    smois_array_california[i,0]=np.mean(smois_array[i,:,0][california_mask])
+    smois_array_california[i,1]=np.mean(smois_array[i,:,1][california_mask])
+    smois_array_florida[i,0]=np.mean(smois_array[i,:,0][florida_mask])
+    smois_array_florida[i,1]=np.mean(smois_array[i,:,1][florida_mask])
+
+    masked_top_layer_plains=smois_array[i,:,0][glace_mask]
+    masked_bottom_layer_plains=smois_array[i,:,1][glace_mask]
+    masked_top_layer_california=smois_array[i,:,0][california_mask]
+    masked_bottom_layer_california=smois_array[i,:,1][california_mask]
+    masked_top_layer_florida=smois_array[i,:,0][florida_mask]
+    masked_bottom_layer_florida=smois_array[i,:,1][florida_mask]
+
+    smois_array_plains[i,2]=np.mean(masked_top_layer_plains[masked_top_layer_plains!=0])
+    smois_array_plains[i,3]=np.mean(masked_bottom_layer_plains[masked_bottom_layer_plains!=0])
+    smois_array_california[i,2]=np.mean(masked_top_layer_california[masked_top_layer_california!=0])
+    smois_array_california[i,3]=np.mean(masked_bottom_layer_california[masked_bottom_layer_california!=0])
+    smois_array_florida[i,2]=np.mean(masked_top_layer_florida[masked_top_layer_florida!=0])
+    smois_array_florida[i,3]=np.mean(masked_bottom_layer_florida[masked_bottom_layer_florida!=0])
+
+case1=smois_array_plains[:,0]
+case2=smois_array_plains[:,1]
+case3=smois_array_plains[:,2]
+case4=smois_array_plains[:,3]
+case5=smois_array_california[:,0]
+case6=smois_array_california[:,1]
+case7=smois_array_california[:,2]
+case8=smois_array_california[:,3]
+case9=smois_array_florida[:,0]
+case10=smois_array_florida[:,1]
+case11=smois_array_florida[:,2]
+case12=smois_array_florida[:,3]
 
 esa_dict={}
 esa_dict['smois_1d']=glaced_smois_array #500 smois values
 esa_dict['lat_1d']=latCell #40962 lat cells
 esa_dict['lon_1d']=lonCell #40962 lon cells
+esa_dict['case1']=case1 #500 area-averaged smois grids, 1 for each ensemble member
+esa_dict['case2']=case2 #500 area-averaged smois grids, 1 for each ensemble member
+esa_dict['case3']=case3 #500 area-averaged smois grids, 1 for each ensemble member
+esa_dict['case4']=case4 #500 area-averaged smois grids, 1 for each ensemble member
+esa_dict['case5']=case5 #500 area-averaged smois grids, 1 for each ensemble member
+esa_dict['case6']=case6 #500 area-averaged smois grids, 1 for each ensemble member
+esa_dict['case7']=case7 #500 area-averaged smois grids, 1 for each ensemble member
+esa_dict['case8']=case8 #500 area-averaged smois grids, 1 for each ensemble member
+esa_dict['case9']=case9 #500 area-averaged smois grids, 1 for each ensemble member
+esa_dict['case10']=case10 #500 area-averaged smois grids, 1 for each ensemble member
+esa_dict['case11']=case11 #500 area-averaged smois grids, 1 for each ensemble member
+esa_dict['case12']=case12 #500 area-averaged smois grids, 1 for each ensemble member
+
+print(glaced_smois_array[250:270])
+print(case1[250:270])
+print(case2[250:270])
+print(case3[250:270])
+print(case4[250:270])
+print(case5[250:270])
+print(case6[250:270])
+print(case7[250:270])
+print(case8[250:270])
+print(case9[250:270])
+print(case10[250:270])
+print(case11[250:270])
+print(case12[250:270])
+
+print("case 1 and original smois array")
+print(np.all(case1==glaced_smois_array))
+print("case 1 and 3")
+print(np.all(case1==case3))
+print("case 2 and 4")
+print(np.all(case2==case4))
+print("case 5 and 7")
+print(np.all(case5==case7))
+print("case 6 and 8")
+print(np.all(case6==case8))
+print("case 9 and 11")
+print(np.all(case9==case11))
+print("case 10 and 12")
+print(np.all(case10==case12))
+
+#these are all the same, so we only need 1,2,5,6,9,10
+
+print(np.shape(case1))
+print(np.shape(case2))
+print(np.shape(case3))
+print(np.shape(case4))
+print(np.shape(case5))
+print(np.shape(case6))
+print(np.shape(case7))
+print(np.shape(case8))
+print(np.shape(case9))
+print(np.shape(case10))
+print(np.shape(case11))
+print(np.shape(case12))
+
 pickle.dump(esa_dict,open('old_ESA.pkl','wb'))
