@@ -80,6 +80,105 @@ def construct_array(responses,time,number_of_ensembles,ncells):
         print('ensemble #'+str(i+1))
     return array_of_global_response_variables
 
+def alternate_correlation_function(X1d,R2d,number_of_ensembles):
+
+    X1d_mean=np.mean(X1d)
+    #X1d has shape (500)
+    #X1d_mean has shape (1)
+    R2d_mean=np.mean(R2d, axis=-1)
+    #R2d has shape (40962,500)
+    #R2d_mean has shape (40962)
+    X1d_pert = X1d - X1d_mean
+    #X1d_pert has shape (500)
+    R2d_pert = (R2d.T - R2d_mean).T
+    #R2d_pert has shape (40962,500)
+    covariance1 = np.sum( X1d_pert * R2d_pert, axis=-1) / (number_of_ensembles-1)
+    #variance over axis -1 means we're finding the variance across ensemble members, which is correct!
+    
+    #below is the above line, but in loop form (to investigate invalid value in scalar divide)
+    summation=0
+    for i in range(number_of_ensembles):
+        this_sum=X1d_pert[i]*R2d_pert[:,i]
+        summation+=this_sum
+    covariance2=summation/(number_of_ensembles-1)
+    print(np.array_equal(covariance1,covariance2))
+
+    std_X = np.std( X1d, ddof=1 ) #size (1)
+    std_R = np.std( R2d, ddof=1, axis=-1 ) #size (40962)
+    correlation1 = covariance1 / ( std_X * std_R)
+    #std_X and std_R are both divided by sqrt(number_of_ensembles-1) already
+    #since covariance contains a divide by degrees of freedom term, it cancels out
+
+    correlation2 = np.empty(ncells,dtype=object)
+    for i in range(ncells):
+        #print(i)
+        correlation2[i]=covariance1[i]/(std_X*std_R[i])
+
+    print(np.array_equal(correlation1,correlation2)) #returns false; why?
+    #print(correlation1)
+    #print(correlation2)
+    number_of_cells_different=0
+    array_of_cells_that_are_different=np.zeros(1709)
+    array_of_cells_that_are_different=array_of_cells_that_are_different.astype(int) #makes it into an int array
+    j=0
+    for i in range(ncells):
+        if correlation1[i]!=correlation2[i]:
+            number_of_cells_different+=1
+            array_of_cells_that_are_different[j]=i
+            j+=1
+    print(number_of_cells_different)
+    '''
+    for i in range(1709):
+        print(array_of_cells_that_are_different[i])
+        print(correlation1[array_of_cells_that_are_different[i]])
+        print(correlation2[array_of_cells_that_are_different[i]])
+    '''
+    #the numbers contained in the array_of_cells_that_are_different are all nan
+    #every value in correlation 1 and correlation 2 is the same
+    for i in array_of_cells_that_are_different:
+        print(i)
+        print(covariance1[i])
+        print(std_R[i])
+
+    #when std_R==0, that means that that 1 cell out of 40962 has the same value in every ensemble member
+    #NOTE: what to do about those values? do i consider those correlations to be zero? ask dr. chan.
+    #covariance uses x1d pert and r2d pert
+
+    '''
+    print("is anything in x1d zero")
+    print(np.any(X1d_pert == 0))
+    '''
+    '''
+    print("is anything in r2d zero")
+    print(np.any(R2d_pert == 0))
+    '''
+
+    #R2d_pert is zero for a cell if the value at that cell is exactly equal to the mean across ensemble members
+    #if smois==0 for every ensemble, then that happens easily
+    #even if covariance is 0, that won't cause an issue in scalar divide; only std_R being zero matters
+
+    #covariance is an array of size 40962
+    #denominator of the correlation assignment line is an array of size 40962
+    #correlation array is an array of size 40962
+
+    #NOTE: remember that R2d deals with the RESPONSE variable
+    #scalar divide error only occurs for 850 hPa
+    #there are some values in the 40962 cells where every single member in the ensemble has the same 850 hPa value
+    #that makes the std_R across ensemble members zero for that cell
+    #that might happen if surface pressure at an elevated terrain surface is already below 850 hPa by default
+    '''
+    for i in array_of_cells_that_are_different:
+        for j in range(500):
+            print(R2d[i,j])
+    '''
+    correlation1=np.array(correlation1,dtype=float)
+
+    print(np.shape(correlation1))
+
+    correlation1[np.isnan(correlation1)]=0
+
+    return correlation1
+
 #input:
 #X: 100 ensemble members' area averaged soil moisture array july 14th (glace mask)
 #R: atmospheric state of 100 values on variable datetime for a single cell (~39281 or 40962,500)
@@ -97,6 +196,8 @@ def cor(X1d,R2d,number_of_ensembles):
     std_X = np.std( X1d, ddof=1 )
     std_R = np.std( R2d, ddof=1, axis=-1 )
     correlation = covariance / ( std_X * std_R)
+    #std_X and std_R are both divided by sqrt(number_of_ensembles-1) already
+    #since covariance contains a divide by degrees of freedom term, it cancels out
 
     correlation=np.array(correlation,dtype=float)
 
@@ -164,7 +265,7 @@ def significant_cells(pvalues,lons,lats):
 #this version of the function takes the completed global arrays as an argument, saving the step of computing
 #global_arrays_array has 19 items in it; each item is a 2d array of shape (100,40962)
 #output: 2d array of pvalues of the correlation between the glaced smois array on 7/14 and the date specified
-def glace_esa_input_global_arrays(glaced_smois_array,global_arrays,number_of_ensembles):
+def glace_esa_input_global_arrays(glaced_smois_array,global_arrays,number_of_ensembles,testing):
     correlations=cor(glaced_smois_array,global_arrays.T,number_of_ensembles)
     print('shape of correlation for fdr over correct axis:')
     print(np.shape(correlations))
@@ -174,7 +275,7 @@ def glace_esa_input_global_arrays(glaced_smois_array,global_arrays,number_of_ens
     return pvalues,number_of_significant_cells
 
 #NOTE: newly added
-def glace_esa_input_global_arrays_using_fdr_over_wrong_axis(glaced_smois_array,global_arrays,number_of_ensembles):
+def glace_esa_input_global_arrays_using_fdr_over_wrong_axis(glaced_smois_array,global_arrays,number_of_ensembles,testing):
     global_arrays=global_arrays
     correlations=np.zeros((len(response_variables),ncells)) #(5,40962) correlation between X/R, should be all values between -1,1
     global_arrays_2d=global_arrays[:,:]
@@ -190,13 +291,17 @@ def glace_esa_input_global_arrays_using_fdr_over_wrong_axis(glaced_smois_array,g
     print(correlations[3])
     print(correlations[4])
     #all 5 of these arrays are exactly the same
-    pvalues=pvalue(correlations,number_of_ensembles) #creates an array of pvalues for a specified time/date
+    pvalues,throwaway_variable=pvalue(correlations,number_of_ensembles) #creates an array of pvalues for a specified time/date
     print(np.shape(pvalues))
     return pvalues[0]
 
+#ONLY THIS FUNCTION ACTUALLY BOTHERS USING THE TESTING BOOLEAN TO FIGURE OUT WHY SCALAR DIVIDE INVALID VALUE
 #same as the above function, but returns correlations instead of p-values
-def glace_esa_input_global_arrays_correlations(glaced_smois_array,global_arrays,number_of_ensembles):
-    correlations=cor(glaced_smois_array,global_arrays.T,number_of_ensembles)
+def glace_esa_input_global_arrays_correlations(glaced_smois_array,global_arrays,number_of_ensembles,testing):
+    if testing==False:
+        correlations=cor(glaced_smois_array,global_arrays.T,number_of_ensembles)
+    if testing==True:
+        correlations=alternate_correlation_function(glaced_smois_array,global_arrays.T,number_of_ensembles)
     return correlations
 
 #script
